@@ -5,80 +5,57 @@ if [[ -t 1 ]]; then
   exit 0
 fi
 
-command -v yad >/dev/null 2>&1 || { echo "Erro: Yad não instalado." >&2; exit 1; }
+command -v yad   >/dev/null 2>&1 || { echo "Erro: yad não instalado."   >&2; exit 1; }
 command -v xclip >/dev/null 2>&1 || { echo "Erro: xclip não instalado." >&2; exit 1; }
 
+readonly MAIUSCULAS="ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+readonly MINUSCULAS="abcdefghijklmnopqrstuvwxyz"
+readonly NUMEROS="0123456789"
+readonly SIMBOLOS='!@#$%^&*()_+-=[]{}|;:,.<>?'
+
 calcular_forca() {
-    local senha="$1"
-    local comprimento=${#senha}
-    local charset_size=0
-    local maiusculas="ABCDEFGHIJKLMNOPQRSTUVWXYZ"
-    local minusculas="abcdefghijklmnopqrstuvwxyz"
-    local numeros="0123456789"
-    local simbolos="!@#$%^&*()_+-=[]{}|;:,.<>?"
-    
-    [[ $senha =~ [A-Z] ]] && ((charset_size += ${#maiusculas}))
-    [[ $senha =~ [a-z] ]] && ((charset_size += ${#minusculas}))
-    [[ $senha =~ [0-9] ]] && ((charset_size += ${#numeros}))
-    [[ $senha =~ [^A-Za-z0-9] ]] && ((charset_size += ${#simbolos}))
-    
-    if (( charset_size > 0 )); then
-        awk "BEGIN {
-            e = $comprimento * log($charset_size) / log(2)
-            if (e < 40) print \"Muito fraca\"
-            else if (e < 60) print \"Fraca\"
-            else if (e < 80) print \"Boa\"
-            else if (e < 100) print \"Forte\"
-            else print \"Muito forte\"
-        }"
-    else
-        echo "Muito fraca"
-    fi
+    local senha="$1" charset_size=0
+
+    [[ $senha =~ [A-Z]        ]] && (( charset_size += ${#MAIUSCULAS} ))
+    [[ $senha =~ [a-z]        ]] && (( charset_size += ${#MINUSCULAS} ))
+    [[ $senha =~ [0-9]        ]] && (( charset_size += ${#NUMEROS}    ))
+    [[ $senha =~ [^A-Za-z0-9] ]] && (( charset_size += ${#SIMBOLOS}  ))
+
+    (( charset_size == 0 )) && { echo "Muito fraca"; return; }
+
+    awk -v len="${#senha}" -v cs="$charset_size" 'BEGIN {
+        e = len * log(cs) / log(2)
+        if      (e < 40)  print "Muito fraca"
+        else if (e < 60)  print "Fraca"
+        else if (e < 80)  print "Boa"
+        else if (e < 100) print "Forte"
+        else              print "Muito forte"
+    }'
 }
 
 gerar_senha() {
-    local comprimento=$1
-    local incluir_maiusculas=$2
-    local incluir_minusculas=$3
-    local incluir_numeros=$4
-    local incluir_simbolos=$5
-    
-    local maiusculas="ABCDEFGHIJKLMNOPQRSTUVWXYZ"
-    local minusculas="abcdefghijklmnopqrstuvwxyz"
-    local numeros="0123456789"
-    local simbolos="!@#$%^&*()_+-=[]{}|;:,.<>?"
-    
+    local comprimento=$1 maiusculas=$2 minusculas=$3 numeros=$4 simbolos=$5
     local charset=""
-    [[ $incluir_maiusculas == "TRUE" ]] && charset+="$maiusculas"
-    [[ $incluir_minusculas == "TRUE" ]] && charset+="$minusculas"
-    [[ $incluir_numeros == "TRUE" ]] && charset+="$numeros"
-    [[ $incluir_simbolos == "TRUE" ]] && charset+="$simbolos"
-    
-    if [[ -z $charset ]]; then
-        charset="$maiusculas$minusculas$numeros$simbolos"
-    fi
-    
-    local senha=$(head -c "$((comprimento * 2))" /dev/urandom | tr -dc "$charset" 2>/dev/null | head -c "$comprimento")
-    
-    if (( ${#senha} < comprimento )); then
-        senha=$(echo "$charset" | fold -w1 | shuf | tr -d '\n' | head -c "$comprimento")
-    fi
-    
-    if [[ $incluir_maiusculas == "TRUE" && ! $senha =~ [A-Z] ]]; then
-        senha=$(echo "${senha:0:-1}$(echo "$maiusculas" | fold -w1 | shuf -n1)")
-    fi
-    if [[ $incluir_minusculas == "TRUE" && ! $senha =~ [a-z] ]]; then
-        senha=$(echo "${senha:0:-1}$(echo "$minusculas" | fold -w1 | shuf -n1)")
-    fi
-    if [[ $incluir_numeros == "TRUE" && ! $senha =~ [0-9] ]]; then
-        senha=$(echo "${senha:0:-1}$(echo "$numeros" | fold -w1 | shuf -n1)")
-    fi
-    if [[ $incluir_simbolos == "TRUE" && ! $senha =~ [^A-Za-z0-9] ]]; then
-        senha=$(echo "${senha:0:-1}$(echo "$simbolos" | fold -w1 | shuf -n1)")
-    fi
-    
-    senha=$(echo "$senha" | fold -w1 | shuf | tr -d '\n')
-    
+
+    [[ $maiusculas == "TRUE" ]] && charset+="$MAIUSCULAS"
+    [[ $minusculas == "TRUE" ]] && charset+="$MINUSCULAS"
+    [[ $numeros    == "TRUE" ]] && charset+="$NUMEROS"
+    [[ $simbolos   == "TRUE" ]] && charset+="$SIMBOLOS"
+    [[ -z $charset ]] && charset="$MAIUSCULAS$MINUSCULAS$NUMEROS$SIMBOLOS"
+
+    # Garante pelo menos um caractere de cada tipo selecionado
+    local obrigatorios=""
+    [[ $maiusculas == "TRUE" ]] && obrigatorios+="$(tr -dc "$MAIUSCULAS" < /dev/urandom | head -c1)"
+    [[ $minusculas == "TRUE" ]] && obrigatorios+="$(tr -dc "$MINUSCULAS" < /dev/urandom | head -c1)"
+    [[ $numeros    == "TRUE" ]] && obrigatorios+="$(tr -dc "$NUMEROS"    < /dev/urandom | head -c1)"
+    [[ $simbolos   == "TRUE" ]] && obrigatorios+="$(tr -dc "$SIMBOLOS"   < /dev/urandom | head -c1)"
+
+    local restante=$(( comprimento - ${#obrigatorios} ))
+    local senha="${obrigatorios}$(tr -dc "$charset" < /dev/urandom | head -c "$restante")"
+
+    # Embaralha para não deixar os obrigatórios sempre no início
+    senha=$(fold -w1 <<< "$senha" | shuf | tr -d '\n')
+
     echo "$senha"
 }
 
@@ -89,27 +66,22 @@ mostrar_dicas() {
 }
 
 while true; do
-    opcoes=$(yad --title=" Password Generate" \
+    opcoes=$(yad --title=" Password Generate" \
                   --text="Crie senhas fortes e seguras!" \
-                  --form --field="Tamanho da Senha:NUM" 16 10 100 \
+                  --form \
+                  --field="Tamanho da Senha:NUM" 16 10 100 \
                   --field="Incluir Maiúsculas:CHK" TRUE \
                   --field="Incluir Minúsculas:CHK" TRUE \
                   --field="Incluir Números:CHK" TRUE \
                   --field="Incluir Símbolos:CHK" TRUE \
                   --button="Mostrar Dicas:2" \
-                  --button=" Gerar Senha:0" \
-                  --button=" Cancelar:1" 2>/dev/null)
+                  --button=" Gerar Senha:0" \
+                  --button=" Cancelar:1" 2>/dev/null)
 
-    yad_exit=$?
-
-    if [[ $yad_exit == 2 ]]; then
-        mostrar_dicas
-        continue
-    fi
-
-    if [[ $yad_exit != 0 ]]; then
-        break
-    fi
+    case $? in
+        1) break ;;
+        2) mostrar_dicas; continue ;;
+    esac
 
     IFS='|' read -r comprimento incluir_maiusculas incluir_minusculas incluir_numeros incluir_simbolos <<< "$opcoes"
 
@@ -129,9 +101,8 @@ while true; do
         --button="Fechar:1" 2>/dev/null
 
     case $? in
-        1) break ;;  
-        2) echo -n "$senha_gerada" | xclip -selection clipboard 2>/dev/null
+        1) break ;;
+        2) printf '%s' "$senha_gerada" | xclip -selection clipboard 2>/dev/null
            yad --info --text="Senha copiada para o clipboard!" 2>/dev/null ;;
-        3) continue ;; 
     esac
 done
